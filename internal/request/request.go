@@ -85,8 +85,13 @@ type Call struct {
 	PropertiesUnknown bool
 	// NestedProperties are the property names selected for a type nested
 	// inside the records, as bodyProperties selects them for the body parts of
-	// an Email. It is nil when the call narrows nothing.
+	// an Email. It is nil when the call narrows nothing, and holds the
+	// method's default set where the call leaves them to it.
 	NestedProperties []string
+	// NestedPropertiesDefault says NestedProperties are the method's default
+	// set, which the call gets by leaving the nested properties out or null,
+	// rather than a list the call gives.
+	NestedPropertiesDefault bool
 	// PropertySet is the named set of properties the call selects, empty when
 	// it lists the properties itself. The generated record type takes the
 	// set's name, so every call asking for the same set answers with one type.

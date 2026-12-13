@@ -125,6 +125,50 @@ func TestGenerateNamedPropertySetsInEveryLanguage(t *testing.T) {
 	}
 }
 
+// TestASetHoldingBodyPartsGeneratesInEveryLanguage checks a set holding
+// attachments, asked for with bodyProperties left out. Its type holds the
+// runtime's body part type, and the request declares no body part type of its
+// own beside it.
+func TestASetHoldingBodyPartsGeneratesInEveryLanguage(t *testing.T) {
+	tests := []struct {
+		lang, sets, request string
+	}{
+		{"go", "properties_gen.go", "listcards_gen.go"},
+		{"typescript", "properties.ts", "listCards.ts"},
+		{"rust", "properties.rs", "list_cards.rs"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.lang, func(t *testing.T) {
+			dir := workspace(t, map[string]string{
+				"requests/properties.json": `{"EmailCard": {"type": "Email", "properties": ["id", "subject", "attachments"]}}`,
+				"requests/ListCards.jmap.json": `{
+				  "methodCalls": [["Email/get", {"ids": "{{ids}}", "properties": "@EmailCard"}, "get"]],
+				  "_returns": "get"
+				}`,
+			})
+			out := filepath.Join(dir, "client")
+			args := []string{"generate", "-requests", filepath.Join(dir, "requests"), "-out", out, "-lang", tt.lang}
+			if err := run(args); err != nil {
+				t.Fatalf("generate: %v", err)
+			}
+			sets, err := os.ReadFile(filepath.Join(out, tt.sets))
+			if err != nil {
+				t.Fatalf("reading %s: %v", tt.sets, err)
+			}
+			if !strings.Contains(string(sets), "EmailBodyPart") {
+				t.Errorf("%s does not hold the runtime's body parts:\n%s", tt.sets, sets)
+			}
+			request, err := os.ReadFile(filepath.Join(out, tt.request))
+			if err != nil {
+				t.Fatalf("reading %s: %v", tt.request, err)
+			}
+			if strings.Contains(string(request), "EmailBodyPart") {
+				t.Errorf("%s has a body part type of its own:\n%s", tt.request, request)
+			}
+		})
+	}
+}
+
 func TestValidateReportsTheSetsItRead(t *testing.T) {
 	dir := workspace(t, map[string]string{
 		"requests/properties.json":      emailSets,

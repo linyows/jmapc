@@ -225,6 +225,21 @@ func TestRequestAsksForNestedPropertySet(t *testing.T) {
 	}
 }
 
+// TestASetNarrowedByANestedSetIsRefused checks a call asking for a set of
+// Email and a set of its body parts: the body parts are narrowed beside the
+// set as much as by a list written out.
+func TestASetNarrowedByANestedSetIsRefused(t *testing.T) {
+	props := sets(t, `{
+	  "EmailText": {"type": "Email", "properties": ["id", "textBody"]},
+	  "BodyPartSummary": {"type": "EmailBodyPart", "properties": ["partId", "blobId", "type"]}
+	}`)
+	_, err := parseWith(t, props, `{"methodCalls": [["Email/get", {"ids": "{{ids}}",
+	  "properties": "@EmailText", "bodyProperties": "@BodyPartSummary"}, "get"]]}`)
+	if err == nil || !strings.Contains(err.Error(), "narrows bodyProperties as well") {
+		t.Errorf("error was:\n%v\nwant the body parts refused as narrowed beside the set", err)
+	}
+}
+
 func TestRequestPropertySetErrors(t *testing.T) {
 	tests := []struct {
 		name string
@@ -248,6 +263,11 @@ func TestRequestPropertySetErrors(t *testing.T) {
 		       "bodyProperties": ["partId"]}, "get"]]}`,
 		want: "narrows bodyProperties as well",
 	}, {
+		name: "set with the body parts narrowed to none",
+		src: `{"methodCalls": [["Email/get", {"properties": "@EmailWithBody",
+		       "bodyProperties": []}, "get"]]}`,
+		want: "narrows bodyProperties as well",
+	}, {
 		name: "a set is not a value elsewhere",
 		src:  `{"methodCalls": [["Email/get", {"ids": ["@EmailSummary"], "properties": ["id"]}, "get"]]}`,
 		want: "@EmailSummary",
@@ -263,6 +283,74 @@ func TestRequestPropertySetErrors(t *testing.T) {
 				t.Errorf("error was:\n%s\nwant it to mention %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestASetHoldingBodyPartsTakesTheirDefaults checks a set holding a property
+// whose values are body parts, asked for by a call that leaves bodyProperties
+// out or null. The body parts come back with the method's default properties,
+// which narrows nothing the call wrote, so the set keeps the one shape it has
+// wherever it is asked for.
+//
+// A back reference may read what the defaults fetch. A bodyProperties given by
+// a parameter is the caller's list, which the set's type, holding the
+// runtime's body parts, describes as well.
+func TestASetHoldingBodyPartsTakesTheirDefaults(t *testing.T) {
+	tests := []struct {
+		bodyProperties string
+		defaults       bool
+	}{
+		{"", true},
+		{`, "bodyProperties": null`, true},
+		{`, "bodyProperties": "{{parts}}"`, false},
+	}
+	for _, tt := range tests {
+		q, err := parseWith(t, sets(t, emailSets), `{"methodCalls": [
+		  ["Email/get", {"ids": "{{ids}}", "properties": "@EmailWithBody"`+tt.bodyProperties+`}, "get"],
+		  ["Core/echo", {"#parts": {"resultOf": "get", "name": "Email/get",
+		                            "path": "/list/*/textBody/*/blobId"}}, "echo"]
+		]}`)
+		if err != nil {
+			t.Errorf("bodyProperties %q: a set holding body parts was refused:\n%v", tt.bodyProperties, err)
+			continue
+		}
+		call := q.Calls[0]
+		if call.NestedPropertiesDefault != tt.defaults {
+			t.Errorf("bodyProperties %q: NestedPropertiesDefault = %v, want %v",
+				tt.bodyProperties, call.NestedPropertiesDefault, tt.defaults)
+		}
+		if !tt.defaults {
+			continue
+		}
+		want := strings.Join(call.Method.DefaultNestedProperties, ",")
+		if got := strings.Join(call.NestedProperties, ","); got != want {
+			t.Errorf("bodyProperties %q: NestedProperties = %q, want the method's defaults, %q",
+				tt.bodyProperties, got, want)
+		}
+	}
+}
+
+// TestBackReferenceIntoASetsBodyPartsSaysToWriteItOut checks a reference
+// reading what the default body parts of a set's call do not hold, as their
+// sub-parts. The call cannot narrow its body parts beside the set, so the hint
+// says to write the properties out rather than to add to its bodyProperties.
+func TestBackReferenceIntoASetsBodyPartsSaysToWriteItOut(t *testing.T) {
+	_, err := parseWith(t, sets(t, emailSets), `{
+	  "methodCalls": [
+	    ["Email/get", {"ids": "{{ids}}", "properties": "@EmailWithBody"}, "get"],
+	    ["Core/echo", {"#parts": {"resultOf": "get", "name": "Email/get",
+	                              "path": "/list/*/textBody/*/subParts"}}, "echo"]
+	  ]
+	}`)
+	if err == nil {
+		t.Fatal("expected an error, got none")
+	}
+	got := err.Error()
+	if !strings.Contains(got, "selects subParts from the Email/get call, which does not fetch it") {
+		t.Errorf("error was:\n%s\nwant it to say the call does not fetch the sub-parts", got)
+	}
+	if !strings.Contains(got, `write the properties of call "get" out in place of the set EmailWithBody, and add "subParts" to its bodyProperties`) {
+		t.Errorf("error was:\n%s\nwant it to say to write the properties out", got)
 	}
 }
 

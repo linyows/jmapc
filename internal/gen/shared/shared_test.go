@@ -294,3 +294,46 @@ func TestResultTypeNamesTheRecordsWhereverTheyAre(t *testing.T) {
 		}
 	}
 }
+
+// TestASetHoldingBodyPartsKeepsTheRuntimesBodyParts checks the plan of a call
+// asking for a set that holds body parts and leaving bodyProperties out. The
+// set's type is written once for every call asking for it, with the runtime's
+// body part type, so the call has no body part type of its own to write, and
+// shares its response with a call asking for the set with bodyProperties given
+// by a parameter. A call listing the same properties keeps the body part type
+// it gets for the defaults.
+func TestASetHoldingBodyPartsKeepsTheRuntimesBodyParts(t *testing.T) {
+	s := spec.Standard()
+	props, err := request.ParsePropertySets(request.PropertiesName,
+		[]byte(`{"EmailCard": {"type": "Email", "properties": ["id", "subject", "attachments"]}}`), s)
+	if err != nil {
+		t.Fatalf("parsing the sets:\n%v", err)
+	}
+	p := request.NewParser(s)
+	p.Properties = props
+	q, err := p.Parse("ListCards"+request.Extension, []byte(`{"methodCalls": [
+	  ["Email/get", {"ids": "{{ids}}", "properties": "@EmailCard"}, "cards"],
+	  ["Email/get", {"ids": "{{ids}}", "properties": ["id", "subject", "attachments"]}, "listed"],
+	  ["Email/get", {"ids": "{{more}}", "properties": "@EmailCard", "bodyProperties": "{{parts}}"}, "chosen"]
+	]}`))
+	if err != nil {
+		t.Fatalf("checking:\n%v", err)
+	}
+	same := func(s string) string { return s }
+	plans, _ := PlanCalls(s, q, map[string]bool{}, Namer{
+		Prefix: "ListCards", Field: same, Part: same, Set: same, Runtime: same,
+		AccountID: same,
+	})
+	card := plans[q.Calls[0]]
+	if card.RecordType != "EmailCard" || card.NestedType != "" {
+		t.Errorf("the set's call has record %q and body parts %q, want EmailCard and the runtime's",
+			card.RecordType, card.NestedType)
+	}
+	if listed := plans[q.Calls[1]]; listed.NestedType == "" {
+		t.Error("the call listing its properties lost the body part type of its defaults")
+	}
+	if chosen := plans[q.Calls[2]]; chosen.ResponseType != card.ResponseType {
+		t.Errorf("the set's call with its body parts chosen answers with %s, want %s, the same shape",
+			chosen.ResponseType, card.ResponseType)
+	}
+}
