@@ -530,6 +530,7 @@ func (c *checker) methodCall(raw json.RawMessage, where string) *Call {
 	call.PropertiesUnknown = call.Properties == nil && call.Method.PropertiesArgument != "" &&
 		!c.listedLiterally(call, call.Method.PropertiesArgument)
 	call.NestedProperties = c.nestedProperties(call, where+".arguments")
+	call.NestedPropertiesDefault = c.takesNestedDefaults(call)
 	c.checkPropertySetUse(call, where+".arguments")
 	return call
 }
@@ -623,7 +624,10 @@ func (c *checker) hasID(typeName string) bool {
 // Narrowing the nested type changes the record type with it, since the fields
 // referring to the nested type refer to the generated one instead. A set
 // narrowed differently in two calls would be two shapes under one name, so a
-// call that asks for a set spells out nothing else about the records.
+// call that asks for a set spells out nothing else about the records. The
+// method's defaults for the nested type are not the call's narrowing: the
+// set's type holds the runtime's nested type, which describes them as well as
+// any other.
 func (c *checker) checkPropertySetUse(call *Call, where string) {
 	// A set is one record type wherever it is asked for, holding the id a
 	// /get returns whatever it is asked for, where its type has one. A method
@@ -658,7 +662,7 @@ func (c *checker) checkPropertySetUse(call *Call, where string) {
 			}
 		}
 	}
-	if call.PropertySet == nil || call.NestedProperties == nil {
+	if call.PropertySet == nil || call.NestedProperties == nil || call.NestedPropertiesDefault {
 		return
 	}
 	c.errorf(fmt.Sprintf("%s.%s", where, call.Method.NestedPropertiesArgument),
@@ -895,10 +899,13 @@ func (c *checker) listedLiterally(call *Call, argument string) bool {
 }
 
 // fetchedHint says where the missing property is added, which is the set where
-// the call asks for one and the call itself otherwise.
+// the call asks for one and the call itself otherwise. A call asking for a set
+// of its records narrows nothing beside it, so a nested property it does not
+// fetch is added only once the call writes its properties out.
 func fetchedHint(from *Call, property, argument string, fetched []string) string {
+	nested := argument == from.Method.NestedPropertiesArgument
 	set := from.PropertySet
-	if argument == from.Method.NestedPropertiesArgument {
+	if nested {
 		set = from.NestedPropertySet
 	}
 	if set != nil {
@@ -906,6 +913,10 @@ func fetchedHint(from *Call, property, argument string, fetched []string) string
 	}
 	if guess := nearest(property, fetched); guess != "" {
 		return fmt.Sprintf("call %q fetches %q; did you mean that?", from.ID, guess)
+	}
+	if nested && from.PropertySet != nil {
+		return fmt.Sprintf("write the properties of call %q out in place of the set %s, and add %q to its %s",
+			from.ID, from.PropertySet.Name, property, argument)
 	}
 	return fmt.Sprintf("add %q to the %s of call %q", property, argument, from.ID)
 }
@@ -991,8 +1002,7 @@ func (c *checker) nestedProperties(call *Call, where string) []string {
 	// A call that leaves the nested properties out or null is answered with
 	// the method's default set for the nested records it fetches, as a call
 	// leaving out its properties is with the method's default set of those.
-	if call.Method.DefaultNestedProperties != nil &&
-		c.listedLiterally(call, call.Method.NestedPropertiesArgument) && c.fetchesNested(call) {
+	if c.takesNestedDefaults(call) {
 		if nested, ok := c.spec.Object(call.Method.NestedType); ok {
 			for _, name := range call.Method.DefaultNestedProperties {
 				if selected, _, err := checkProperty(nested, name); err == nil {
@@ -1036,6 +1046,14 @@ func (c *checker) nestedProperties(call *Call, where string) []string {
 		props = append(props, name)
 	}
 	return props
+}
+
+// takesNestedDefaults reports whether a call is answered with the method's
+// default set for its nested records, which it is when it leaves the nested
+// properties out or null and may fetch nested records at all.
+func (c *checker) takesNestedDefaults(call *Call) bool {
+	return call.Method.NestedPropertiesArgument != "" && call.Method.DefaultNestedProperties != nil &&
+		c.listedLiterally(call, call.Method.NestedPropertiesArgument) && c.fetchesNested(call)
 }
 
 // fetchesNested reports whether a call may fetch a property of its records that

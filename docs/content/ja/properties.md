@@ -77,3 +77,6 @@ Rustでは継承元が継承先の構造体にflattenされ、TypeScriptでは�
                "properties": ["id", "subject", "textBody"],
                "bodyProperties": "@BodyPartSummary"}, "fetch"]
 ```
+
+`bodyProperties`を書かないかnullにした呼び出しは何も絞り込まないので、`attachments`のようにボディパートを持つ集合を要求できます。
+サーバはボディパートごとに既定のプロパティを返し、集合のボディパートはランタイムのボディパート型になります。この型のメンバはすべて省略可能です。

@@ -91,7 +91,11 @@ func PlanCalls(s *spec.Spec, q *request.Request, taken map[string]bool, n Namer)
 		case c.NestedPropertySet != nil:
 			plan.NestedType = n.Set(c.NestedPropertySet.Name)
 			plan.SharedNested = true
-		case c.NestedProperties != nil && plan.WritesTypes:
+		// A set's record type is written once for the package, holding the
+		// runtime's nested type, so a call asking for one has no nested
+		// type of its own, though the method's defaults fill in its nested
+		// properties.
+		case c.NestedProperties != nil && plan.WritesTypes && !plan.SharedRecord:
 			plan.NestedType = Unique(taken, n.Prefix+n.Field(c.Field)+n.Part(c.Method.NestedType))
 		}
 		calls[c] = plan

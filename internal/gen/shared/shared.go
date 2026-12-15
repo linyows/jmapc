@@ -231,6 +231,13 @@ func SameNarrowing(calls []*request.Call) map[*request.Call]*request.Call {
 		if c.Properties == nil && c.NestedProperties == nil && !OpenRecord(c) {
 			continue
 		}
+		// A set's type holds the runtime's nested type, so what a call
+		// asking for it fetches of the nested records, the method's
+		// defaults or a list the caller gives, does not change its shape.
+		nested := propertyList(c.NestedProperties, false)
+		if c.PropertySet != nil {
+			nested = ""
+		}
 		// The method is part of the key because the response type is the
 		// method's, whatever the records inside it are.
 		key := strings.Join([]string{
@@ -240,7 +247,7 @@ func SameNarrowing(calls []*request.Call) map[*request.Call]*request.Call {
 			propertyList(c.Properties, c.PropertiesUnknown),
 			c.Method.NestedType,
 			setName(c.NestedPropertySet),
-			propertyList(c.NestedProperties, false),
+			nested,
 		}, "\x01")
 		if seen, dup := first[key]; dup {
 			out[c] = seen

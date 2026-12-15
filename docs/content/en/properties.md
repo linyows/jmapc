@@ -83,3 +83,8 @@ name a set for the body parts as well:
                "properties": ["id", "subject", "textBody"],
                "bodyProperties": "@BodyPartSummary"}, "fetch"]
 ```
+
+A call that leaves `bodyProperties` out or null narrows nothing, so it may ask
+for a set that holds body parts, such as one with `attachments`. The server
+returns the default properties of each body part, and the set's body parts take
+the runtime's body part type, whose members are all optional.
