@@ -1,0 +1,18 @@
+{
+  "_doc": "FindAttachments returns the emails whose subject contains a phrase, with their attachments, through a property set that holds body parts.",
+
+  "methodCalls": [
+    ["Email/query", {
+      "filter": {"subject": "{{subject}}"},
+      "sort": [{"property": "receivedAt", "isAscending": false}],
+      "limit": 10
+    }, "search"],
+
+    ["Email/get", {
+      "#ids": {"resultOf": "search", "name": "Email/query", "path": "/ids"},
+      "properties": "@EmailWithAttachments"
+    }, "fetch"]
+  ],
+
+  "_returns": "fetch"
+}

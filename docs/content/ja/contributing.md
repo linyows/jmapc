@@ -36,6 +36,7 @@ probeはこの3つをワークフローの最初の実行時にダウンロー�
 各シナリオは、jmapcを通して何かをしたあと、jmapcを通らない経路でそれを確かめます。
 jmapcが読んだsessionを直接取得したものと比べ、SMTPで配送したメールを生成クライアントが見つけられるかを確かめます。
 jmapcで取り込んだメールのフラグをIMAPで読み、IMAPで付けたフラグをjmapcで読みます。
+jmapcで取り込んだ添付付きのメールについて、ボディパートを持つプロパティ集合を通して読んだ添付を、直接取得してダウンロードしたものと比べます。
 jmapcでアップロードしたblobを、直接ダウンロードしたものと比べます。
 jmapcで少しずつ追った変更を、サーバ自身の変更の分割と比べます。
 SMTPで配送したメールが、pushでjmapcの`Watch`に届くかを、ほかに変更の起きないアカウントで確かめます。
@@ -99,46 +100,57 @@ flowchart LR
         job_4_step1 --> job_4_step2
         job_4_step2 --> job_4_step3
     end
-    subgraph job_5["A blob uploaded through jmapc, downloaded directly"]
+    subgraph job_5["Attachments read through a property set"]
         direction TB
-        job_5_step0["Upload and download it through jmapc"]
-        job_5_step1["Download the whole of it directly"]
-        job_5_step2["Ask for the same range directly"]
+        job_5_step0["Import a message with an attachment through the generated client"]
+        job_5_step1["Find its attachment through the set"]
+        job_5_step2["Find the same attachment directly"]
+        job_5_step3["Download the attachment directly"]
         job_5_step0 --> job_5_step1
         job_5_step1 --> job_5_step2
+        job_5_step2 --> job_5_step3
     end
-    subgraph job_6["Changes followed through jmapc, a few at a time"]
+    subgraph job_6["A blob uploaded through jmapc, downloaded directly"]
         direction TB
-        job_6_step0["Read the state through jmapc"]
-        job_6_step1["Deliver three messages to alice"]
-        job_6_step2["Follow the changes through the generated client"]
-        job_6_step3["See the server page the same changes directly"]
+        job_6_step0["Upload and download it through jmapc"]
+        job_6_step1["Download the whole of it directly"]
+        job_6_step2["Ask for the same range directly"]
         job_6_step0 --> job_6_step1
         job_6_step1 --> job_6_step2
-        job_6_step2 --> job_6_step3
     end
-    subgraph job_7["A push followed through jmapc's Watch"]
+    subgraph job_7["Changes followed through jmapc, a few at a time"]
         direction TB
         job_7_step0["Read the state through jmapc"]
-        job_7_step1["Start watching through the generated client"]
-        job_7_step2["Deliver to bob on port 25"]
-        job_7_step3["See the watch report it"]
+        job_7_step1["Deliver three messages to alice"]
+        job_7_step2["Follow the changes through the generated client"]
+        job_7_step3["See the server page the same changes directly"]
         job_7_step0 --> job_7_step1
         job_7_step1 --> job_7_step2
         job_7_step2 --> job_7_step3
     end
-    subgraph job_8["A push to a URL, received by PushReceiver"]
+    subgraph job_8["A push followed through jmapc's Watch"]
         direction TB
-        job_8_step0["Receive pushes through PushReceiver"]
-        job_8_step1["Find the subscription directly"]
-        job_8_step2["Deliver to carol on port 25"]
-        job_8_step3["See the push received and the subscription removed"]
-        job_8_step4["Find no subscription directly"]
+        job_8_step0["Read the state through jmapc"]
+        job_8_step1["Start watching through the generated client"]
+        job_8_step2["Deliver to bob on port 25"]
+        job_8_step3["See the watch report it"]
         job_8_step0 --> job_8_step1
         job_8_step1 --> job_8_step2
         job_8_step2 --> job_8_step3
-        job_8_step3 --> job_8_step4
     end
+    subgraph job_9["A push to a URL, received by PushReceiver"]
+        direction TB
+        job_9_step0["Receive pushes through PushReceiver"]
+        job_9_step1["Find the subscription directly"]
+        job_9_step2["Deliver to carol on port 25"]
+        job_9_step3["See the push received and the subscription removed"]
+        job_9_step4["Find no subscription directly"]
+        job_9_step0 --> job_9_step1
+        job_9_step1 --> job_9_step2
+        job_9_step2 --> job_9_step3
+        job_9_step3 --> job_9_step4
+    end
+
     server --> job_2
     driver --> job_2
     server --> job_3
@@ -153,6 +165,8 @@ flowchart LR
     driver --> job_7
     server --> job_8
     driver --> job_8
+    server --> job_9
+    driver --> job_9
 ```
 
 この図は`probe dag --mermaid e2e/workflow.yml`で出力したものです。

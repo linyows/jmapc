@@ -422,6 +422,69 @@ jobs:
       res.json.emails[0].id == outputs.imported.id &&
       res.json.emails[0].keywords == ['$flagged', '$seen']
 
+# A property set that holds body parts, asked for with bodyProperties left
+# out: the server answers with the default properties of each part, which the
+# runtime's EmailBodyPart in the set's type has to read. jmapc refused such a
+# set from 0.21.0 until #198.
+- name: Attachments read through a property set
+  needs: [server, driver]
+  fail_fast: true
+  defaults: *alice
+  steps:
+  - name: Import a message with an attachment through the generated client
+    id: with_attachment
+    uses: shell
+    with:
+      cmd: >-
+        {{vars.work}}/driver import-email -subject 'attachment {{vars.run_id}}'
+        -attachment 'notes-{{vars.run_id}}.txt' -data 'attached {{vars.run_id}}'
+    test: res.code == 0 && res.json.id != ""
+    outputs:
+      emailId: res.json.id
+  - name: Find its attachment through the set
+    id: attachment
+    uses: shell
+    with:
+      cmd: "{{vars.work}}/driver find-attachments -subject 'attachment {{vars.run_id}}'"
+    retry: {max_attempts: 20, interval: 1s}
+    test: |
+      res.code == 0 &&
+      res.json.count == 1 &&
+      res.json.emails[0].id == outputs.with_attachment.emailId &&
+      res.json.emails[0].hasAttachment == true &&
+      len(res.json.emails[0].attachments) == 1 &&
+      res.json.emails[0].attachments[0].name == 'notes-' + vars.run_id + '.txt' &&
+      res.json.emails[0].attachments[0].type == 'text/plain' &&
+      res.json.emails[0].attachments[0].disposition == 'attachment' &&
+      res.json.emails[0].attachments[0].size == len('attached ' + vars.run_id) &&
+      res.json.emails[0].attachments[0].blobId != nil
+    outputs:
+      partId: res.json.emails[0].attachments[0].partId
+      blobId: res.json.emails[0].attachments[0].blobId
+  - name: Find the same attachment directly
+    id: attachment_raw
+    uses: jmap
+    with:
+      calls:
+      - method: Email/get
+        id: fetch
+        args:
+          ids: ["{{outputs.with_attachment.emailId}}"]
+          properties: [id, attachments]
+    test: |
+      status == 0 &&
+      len(res.results.fetch.list) == 1 &&
+      len(res.results.fetch.list[0].attachments) == 1 &&
+      res.results.fetch.list[0].attachments[0].partId == outputs.attachment.partId &&
+      res.results.fetch.list[0].attachments[0].blobId == outputs.attachment.blobId
+    outputs:
+      mailAccountId: res.session.primaryAccounts['urn:ietf:params:jmap:mail']
+  - name: Download the attachment directly
+    uses: http
+    with:
+      get: "/jmap/download/{{outputs.attachment_raw.mailAccountId}}/{{outputs.attachment.blobId}}/notes.txt?accept=text/plain"
+    test: res.code == 200 && res.body == 'attached ' + vars.run_id
+
 - name: A blob uploaded through jmapc, downloaded directly
   needs: [server, driver]
   defaults: *alice

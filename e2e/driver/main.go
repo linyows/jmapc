@@ -14,7 +14,8 @@
 //	driver session
 //	driver verify
 //	driver find-emails -subject <phrase>
-//	driver import-email -subject <subject>
+//	driver import-email -subject <subject> [-attachment <name> -data <content>]
+//	driver find-attachments -subject <phrase>
 //	driver blob -data <content> -from <offset> -length <octets>
 //	driver state
 //	driver changes -since <state> -max <changes>
@@ -74,10 +75,19 @@ func run(args []string) error {
 	case "import-email":
 		fs := flag.NewFlagSet("import-email", flag.ContinueOnError)
 		subject := fs.String("subject", "", "subject of the message to import")
+		attachment := fs.String("attachment", "", "file name of a text attachment to add to the message")
+		data := fs.String("data", "", "content of the attachment")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return importEmail(ctx, c, *subject)
+		return importEmail(ctx, c, *subject, *attachment, *data)
+	case "find-attachments":
+		fs := flag.NewFlagSet("find-attachments", flag.ContinueOnError)
+		subject := fs.String("subject", "", "phrase the subject contains")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		return findAttachments(ctx, c, *subject)
 	case "blob":
 		fs := flag.NewFlagSet("blob", flag.ContinueOnError)
 		data := fs.String("data", "", "content to upload")
@@ -204,10 +214,15 @@ func findEmails(ctx context.Context, c *jmapc.Client, subject string) error {
 }
 
 // importEmail uploads a message and imports it into the inbox through the
-// client generated from requests/ImportEmail.jmap.json, which flags it.
-func importEmail(ctx context.Context, c *jmapc.Client, subject string) error {
+// client generated from requests/ImportEmail.jmap.json, which flags it. Given
+// an attachment, the message is multipart/mixed, with the text and the
+// attachment as its two parts.
+func importEmail(ctx context.Context, c *jmapc.Client, subject, attachment, data string) error {
 	if subject == "" {
 		return errors.New("import-email needs -subject")
+	}
+	if (attachment == "") != (data == "") {
+		return errors.New("import-email needs -attachment and -data together")
 	}
 	s, err := c.Session(ctx)
 	if err != nil {
@@ -226,17 +241,39 @@ func importEmail(ctx context.Context, c *jmapc.Client, subject string) error {
 	}
 	inbox := boxes.List[0].ID
 
-	message := strings.Join([]string{
+	header := []string{
 		"From: jmapc <jmapc@example.test>",
 		"To: " + s.Username,
 		"Subject: " + subject,
 		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
 		"Message-ID: <" + fmt.Sprint(time.Now().UnixNano()) + "@jmapc.example.test>",
-		"Content-Type: text/plain; charset=utf-8",
-		"",
-		"Imported through jmapc.",
-		"",
-	}, "\r\n")
+		"MIME-Version: 1.0",
+	}
+	var body []string
+	if attachment == "" {
+		body = []string{
+			"Content-Type: text/plain; charset=utf-8",
+			"",
+			"Imported through jmapc.",
+		}
+	} else {
+		const boundary = "jmapc-e2e-boundary"
+		body = []string{
+			"Content-Type: multipart/mixed; boundary=" + boundary,
+			"",
+			"--" + boundary,
+			"Content-Type: text/plain; charset=utf-8",
+			"",
+			"Imported through jmapc, with an attachment.",
+			"--" + boundary,
+			"Content-Type: text/plain; charset=utf-8",
+			`Content-Disposition: attachment; filename="` + attachment + `"`,
+			"",
+			data,
+			"--" + boundary + "--",
+		}
+	}
+	message := strings.Join(append(append(header, body...), ""), "\r\n")
 	uploaded, err := c.Upload(ctx, account, "message/rfc822", strings.NewReader(message))
 	if err != nil {
 		return err
@@ -250,6 +287,42 @@ func importEmail(ctx context.Context, c *jmapc.Client, subject string) error {
 		return fmt.Errorf("the import reported no email created: %+v", resp.Import.NotCreated)
 	}
 	return emit(map[string]any{"id": imported.ID, "blobId": uploaded.BlobID, "mailboxId": inbox})
+}
+
+// findAttachments prints the attachments of the emails whose subject contains
+// a phrase, through the client generated from
+// requests/FindAttachments.jmap.json. The emails are a property set's, asked
+// for with bodyProperties left out, so the attachments are the runtime's
+// EmailBodyPart holding what the server returns by default.
+func findAttachments(ctx context.Context, c *jmapc.Client, subject string) error {
+	if subject == "" {
+		return errors.New("find-attachments needs -subject")
+	}
+	resp, err := client.FindAttachments(ctx, c, client.FindAttachmentsParams{Subject: subject})
+	if err != nil {
+		return err
+	}
+	emails := make([]map[string]any, 0, len(resp.List))
+	for _, e := range resp.List {
+		attachments := make([]map[string]any, 0, len(e.Attachments))
+		for _, a := range e.Attachments {
+			attachments = append(attachments, map[string]any{
+				"partId":      a.PartID,
+				"blobId":      a.BlobID,
+				"size":        a.Size,
+				"name":        a.Name,
+				"type":        a.Type,
+				"disposition": a.Disposition,
+			})
+		}
+		emails = append(emails, map[string]any{
+			"id":            e.ID,
+			"subject":       e.Subject,
+			"hasAttachment": e.HasAttachment,
+			"attachments":   attachments,
+		})
+	}
+	return emit(map[string]any{"count": len(emails), "emails": emails})
 }
 
 // blob uploads data, then downloads the whole of it and a range of it, and
