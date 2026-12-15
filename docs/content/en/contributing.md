@@ -48,17 +48,18 @@ something through jmapc and checks it over a path that does not go through
 jmapc: the session jmapc reads against the one fetched directly, a message
 delivered over SMTP against what the generated client finds, a message imported
 through jmapc against its flags over IMAP and a flag set over IMAP against what
-jmapc reads, a blob uploaded through jmapc against the same blob downloaded
-directly, changes followed through jmapc a few at a time against the server's
-own paging of them, and a message delivered over SMTP against what reaches
-jmapc's `Watch` by push, in an account where nothing else changes, and a state
-change Stalwart posts to a URL against what `PushReceiver` receives, with the
-subscription looked up directly while it lasts and once it is removed. For that
-one the workflow makes a CA for the run and a certificate the driver serves
-https with, since Stalwart posts only to https and only to a name, which the
-container resolves to the host. The jmapc side is
-`e2e/driver`, which calls the client generated from `e2e/requests` and prints
-what came back as JSON.
+jmapc reads, the attachment of a message imported through jmapc, read through a
+property set that holds body parts, against the same attachment fetched and
+downloaded directly, a blob uploaded through jmapc against the same blob
+downloaded directly, changes followed through jmapc a few at a time against the
+server's own paging of them, and a message delivered over SMTP against what
+reaches jmapc's `Watch` by push, in an account where nothing else changes, and
+a state change Stalwart posts to a URL against what `PushReceiver` receives,
+with the subscription looked up directly while it lasts and once it is removed.
+For that one the workflow makes a CA for the run and a certificate the driver
+serves https with, since Stalwart posts only to https and only to a name, which
+the container resolves to the host. The jmapc side is `e2e/driver`, which calls
+the client generated from `e2e/requests` and prints what came back as JSON.
 
 The server is started and set up while the driver is built, and the scenarios,
 which are independent of one another, then run in parallel:
@@ -115,46 +116,57 @@ flowchart LR
         job_4_step1 --> job_4_step2
         job_4_step2 --> job_4_step3
     end
-    subgraph job_5["A blob uploaded through jmapc, downloaded directly"]
+    subgraph job_5["Attachments read through a property set"]
         direction TB
-        job_5_step0["Upload and download it through jmapc"]
-        job_5_step1["Download the whole of it directly"]
-        job_5_step2["Ask for the same range directly"]
+        job_5_step0["Import a message with an attachment through the generated client"]
+        job_5_step1["Find its attachment through the set"]
+        job_5_step2["Find the same attachment directly"]
+        job_5_step3["Download the attachment directly"]
         job_5_step0 --> job_5_step1
         job_5_step1 --> job_5_step2
+        job_5_step2 --> job_5_step3
     end
-    subgraph job_6["Changes followed through jmapc, a few at a time"]
+    subgraph job_6["A blob uploaded through jmapc, downloaded directly"]
         direction TB
-        job_6_step0["Read the state through jmapc"]
-        job_6_step1["Deliver three messages to alice"]
-        job_6_step2["Follow the changes through the generated client"]
-        job_6_step3["See the server page the same changes directly"]
+        job_6_step0["Upload and download it through jmapc"]
+        job_6_step1["Download the whole of it directly"]
+        job_6_step2["Ask for the same range directly"]
         job_6_step0 --> job_6_step1
         job_6_step1 --> job_6_step2
-        job_6_step2 --> job_6_step3
     end
-    subgraph job_7["A push followed through jmapc's Watch"]
+    subgraph job_7["Changes followed through jmapc, a few at a time"]
         direction TB
         job_7_step0["Read the state through jmapc"]
-        job_7_step1["Start watching through the generated client"]
-        job_7_step2["Deliver to bob on port 25"]
-        job_7_step3["See the watch report it"]
+        job_7_step1["Deliver three messages to alice"]
+        job_7_step2["Follow the changes through the generated client"]
+        job_7_step3["See the server page the same changes directly"]
         job_7_step0 --> job_7_step1
         job_7_step1 --> job_7_step2
         job_7_step2 --> job_7_step3
     end
-    subgraph job_8["A push to a URL, received by PushReceiver"]
+    subgraph job_8["A push followed through jmapc's Watch"]
         direction TB
-        job_8_step0["Receive pushes through PushReceiver"]
-        job_8_step1["Find the subscription directly"]
-        job_8_step2["Deliver to carol on port 25"]
-        job_8_step3["See the push received and the subscription removed"]
-        job_8_step4["Find no subscription directly"]
+        job_8_step0["Read the state through jmapc"]
+        job_8_step1["Start watching through the generated client"]
+        job_8_step2["Deliver to bob on port 25"]
+        job_8_step3["See the watch report it"]
         job_8_step0 --> job_8_step1
         job_8_step1 --> job_8_step2
         job_8_step2 --> job_8_step3
-        job_8_step3 --> job_8_step4
     end
+    subgraph job_9["A push to a URL, received by PushReceiver"]
+        direction TB
+        job_9_step0["Receive pushes through PushReceiver"]
+        job_9_step1["Find the subscription directly"]
+        job_9_step2["Deliver to carol on port 25"]
+        job_9_step3["See the push received and the subscription removed"]
+        job_9_step4["Find no subscription directly"]
+        job_9_step0 --> job_9_step1
+        job_9_step1 --> job_9_step2
+        job_9_step2 --> job_9_step3
+        job_9_step3 --> job_9_step4
+    end
+
     server --> job_2
     driver --> job_2
     server --> job_3
@@ -169,6 +181,8 @@ flowchart LR
     driver --> job_7
     server --> job_8
     driver --> job_8
+    server --> job_9
+    driver --> job_9
 ```
 
 `probe dag --mermaid e2e/workflow.yml` prints this graph; print it again after

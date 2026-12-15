@@ -22,6 +22,12 @@ func Verify(ctx context.Context, c *jmapc.Client) error {
 			PrimaryAccounts: []string{jmapc.CapabilityMail},
 		},
 		{
+			Name:            "FindAttachments",
+			Using:           []string{jmapc.CapabilityCore, jmapc.CapabilityMail},
+			Calls:           2,
+			PrimaryAccounts: []string{jmapc.CapabilityMail},
+		},
+		{
 			Name:            "FindEmailsBySubject",
 			Using:           []string{jmapc.CapabilityCore, jmapc.CapabilityMail},
 			Calls:           2,

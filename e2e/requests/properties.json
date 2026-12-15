@@ -1,0 +1,6 @@
+{
+  "EmailWithAttachments": {
+    "type": "Email",
+    "properties": ["id", "subject", "hasAttachment", "attachments"]
+  }
+}
