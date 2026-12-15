@@ -4,6 +4,16 @@ What changed in each release, and what it means for the code that uses it. The r
 
 This starts at v0.12.0. What went into the releases before it is in the commit history.
 
+## v0.22.0 (2026-12-15)
+
+### Fixed
+
+- **A property set that holds body parts can be asked for again.** Since v0.21.0 a set holding `attachments`, `textBody`, `htmlBody` or `bodyStructure` was refused by every call that asked for it, even one that left `bodyProperties` out, since the default body properties v0.21.0 fills in were taken for the call narrowing the body parts beside the set. A call that leaves `bodyProperties` out or null now takes such a set, and the set's body parts hold the runtime's `EmailBodyPart`, whose members are all optional, as they did before v0.21.0, rather than a type narrowed to the defaults as a call that writes its properties out gets; the one type also describes a `bodyProperties` given by a parameter beside the set. A back reference into the body parts is still checked against the default body properties, and a `bodyProperties` written out beside a set is still refused. Thanks to @mgrupenhoff for the report and the fix. ([#197](https://github.com/linyows/jmapc/issues/197), [#198](https://github.com/linyows/jmapc/pull/198))
+
+### Documentation
+
+- **The end-to-end tests read attachments through a property set, and need probe 1.44.0 or later.** A new scenario imports a message with an attachment through jmapc and reads it through a set holding `attachments`, against the same attachment fetched and downloaded directly. The workflow now makes its own JMAP requests with probe-jmap, starts Stalwart with probe-container and reads the mailbox with probe-imap, which probe downloads on first use, and CI checks and formats the workflow before running it. ([#186](https://github.com/linyows/jmapc/pull/186), [#189](https://github.com/linyows/jmapc/pull/189), [#194](https://github.com/linyows/jmapc/pull/194), [#199](https://github.com/linyows/jmapc/pull/199))
+
 ## v0.21.0 (2026-10-07)
 
 ### Breaking changes
